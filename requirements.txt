@@ -1,3 +1,0 @@
-argutils
-nose
-sphinx
