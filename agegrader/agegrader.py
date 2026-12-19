@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import json
+import math
 from importlib import resources
 from os import PathLike
-from typing import Any, TextIO
+from typing import Any, Literal, TextIO
 
 from .utils import (
     kilometers_to_miles,
     next_highest_in_list,
     next_lowest_in_list,
 )
+
+EDITIONS = ("2015", "2020", "2025")
+DEFAULT_EDITION = "2025"
+
+Interpolation = Literal["linear", "log"]
+
+#: How each bundled edition estimates distances that have no table of their own.
+EDITION_INTERPOLATION: dict[str, Interpolation] = {
+    "2015": "linear",
+    "2020": "linear",
+    "2025": "log",
+}
 
 
 class AgeGrader:
@@ -40,17 +53,40 @@ class AgeGrader:
     ``distance`` is in kilometers and ``gender`` is ``"M"`` or ``"F"``
     (case-insensitive).
 
-    A custom data file (an open file object or a path) may be passed in::
+    ``edition`` selects the bundled WMA/USATF road standards: ``"2015"``,
+    ``"2020"`` or ``"2025"`` (the default)::
+
+        AgeGrader(edition="2015")
+
+    A custom data file (an open file object or a path) may be passed in
+    instead; it is interpolated linearly unless ``interpolation="log"``::
 
         with open('path/to/custom_data.json') as dat:
             a = AgeGrader(dat)
+
+    Interpolation of distances that have no table: ``"linear"`` interpolates
+    the standard in seconds linearly in distance (2015, 2020). ``"log"``
+    (2025) interpolates the age factor (open-class time divided by the age
+    standard) linearly in the logarithm of distance, as the 2025 standards
+    do, and the open-class time linearly in distance.
     """
 
-    def __init__(self, data_file: TextIO | str | PathLike[str] | None = None):
+    def __init__(
+        self,
+        data_file: TextIO | str | PathLike[str] | None = None,
+        edition: str = DEFAULT_EDITION,
+        interpolation: Interpolation | None = None,
+    ):
+        self.edition: str | None = None
         if data_file is None:
+            if edition not in EDITIONS:
+                raise ValueError(f"unknown edition {edition!r}; choose from {EDITIONS}")
+            self.edition = edition
+            if interpolation is None:
+                interpolation = EDITION_INTERPOLATION[edition]
             text = (
                 resources.files(__package__)
-                .joinpath("age_grading_data.json")
+                .joinpath("data", f"{edition}.json")
                 .read_text(encoding="utf-8")
             )
             self.age_grading_data: list[dict[str, Any]] = json.loads(text)
@@ -59,6 +95,7 @@ class AgeGrader:
                 self.age_grading_data = json.load(dat)
         else:
             self.age_grading_data = json.load(data_file)
+        self.interpolation: Interpolation = interpolation or "linear"
         self.distances: list[float] = sorted(
             {entry["distance"] for entry in self.age_grading_data}
         )
@@ -123,6 +160,13 @@ class AgeGrader:
 
         lower_seconds = lower_age[0]["seconds"]
         higher_seconds = higher_age[0]["seconds"]
+        if self.interpolation == "log":
+            if self._distance_ratio(distance) == 0:
+                return float(lower_seconds)
+            factor_low = lower["seconds"] / lower_seconds
+            factor_high = higher["seconds"] / higher_seconds
+            factor = factor_low + (factor_high - factor_low) * self._log_ratio(distance)
+            return float(self.gender_distance_record(gender, distance) / factor)
         diff = higher_seconds - lower_seconds
         return float(lower_seconds + diff * self._distance_ratio(distance))
 
@@ -166,3 +210,11 @@ class AgeGrader:
         if diff == 0:
             return 0
         return (distance - lower) / diff
+
+    def _log_ratio(self, distance: float) -> float:
+        """Like ``_distance_ratio`` but on a log-distance scale."""
+        lower = self._next_lower_distance(distance)
+        upper = self._next_higher_distance(distance)
+        if upper == lower:
+            return 0
+        return math.log(distance / lower) / math.log(upper / lower)
