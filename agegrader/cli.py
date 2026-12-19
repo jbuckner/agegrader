@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
-from .agegrader import AgeGrader
+from .agegrader import DEFAULT_EDITION, EDITIONS, AgeGrader
 
 
 def _format_time(total_seconds: float) -> str:
@@ -24,9 +24,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--file_path", help="optional data file path to override the default data"
     )
+    parser.add_argument(
+        "--edition",
+        choices=EDITIONS,
+        default=DEFAULT_EDITION,
+        help="bundled WMA/USATF standards edition (default: %(default)s); "
+        "ignored with --file_path",
+    )
     args = parser.parse_args(argv)
 
-    grader = AgeGrader(data_file=args.file_path)
+    grader = AgeGrader(data_file=args.file_path, edition=args.edition)
     gender = args.gender.upper()
     params = (args.age, gender, args.distance_in_km, args.finish_time_in_seconds)
 

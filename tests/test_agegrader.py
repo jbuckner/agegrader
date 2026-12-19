@@ -18,7 +18,7 @@ TEST_DATA = Path(__file__).parent / "test_data.json"
 
 @pytest.fixture(scope="module")
 def grader() -> AgeGrader:
-    return AgeGrader()
+    return AgeGrader(edition="2015")
 
 
 def test_performance_factor(grader):
@@ -89,7 +89,7 @@ def test_utils():
 
 
 def test_cli(capsys):
-    assert main(["15", "m", "5", "1234"]) == 0
+    assert main(["15", "m", "5", "1234", "--edition", "2015"]) == 0
     assert capsys.readouterr().out.strip() == (
         "Age Graded Performance: 65.4% 19:51 6:23/mile"
     )
@@ -97,7 +97,7 @@ def test_cli(capsys):
 
 def test_cli_unknown_age(capsys):
     with pytest.raises(SystemExit) as exc:
-        main(["2", "m", "5", "1234"])
+        main(["2", "m", "5", "1234", "--edition", "2015"])
     assert exc.value.code == 1
 
 
